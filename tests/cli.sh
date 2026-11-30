@@ -62,7 +62,31 @@ has "check is clean" '"ok": true'
 check "quant" "$GEL" quant "$DIR/gel.gel" --json
 has "quant measures volumes" '"volume"'
 has "quant finds six bands" '"band": 2'
+rm -f "$DIR/gel.gel"
 check "quant an image without a session" "$GEL" quant "$DIR/gel.png"
+check "lanes again for the manual-band check" "$GEL" lanes "$DIR/gel.png" --save
+# A hand-picked band must not be measured twice when another lane still needs detection.
+python3 - "$DIR/gel.gel" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+lane = d["lanes"][0]
+lane["bands"][0]["manual"] = True
+before = len(lane["bands"])
+d["lanes"] = [lane, {"label": "empty", "center": 20, "width": 16, "top": 0, "bottom": 199, "bands": []}]
+json.dump(d, open(sys.argv[1], "w"))
+open(sys.argv[1] + ".count", "w").write(str(before))
+PY
+check "quant keeps manual bands" "$GEL" quant "$DIR/gel.gel" --save --json
+python3 - "$DIR/gel.gel" "$DIR/gel.gel.count" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+before = int(open(sys.argv[2]).read())
+bands = d["lanes"][0]["bands"]
+positions = [round(b["position"], 2) for b in bands]
+assert len(bands) == before, (len(bands), before, positions)
+assert len(positions) == len(set(positions)), positions
+PY
+pass "manual band was not duplicated"
 
 # Normalize to lane 1, band 1 and mark nothing as ladder.
 python3 - "$DIR/gel.gel" <<'PY'

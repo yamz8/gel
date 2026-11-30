@@ -7,6 +7,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSaveFile>
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -209,7 +210,32 @@ Session Session::fromJson(const QJsonObject &o, const QString &sessionDirectory,
         annotation.text = a.value("text").toString();
         s.annotations << annotation;
     }
+    s.canonicalize();
     return s;
+}
+
+void Session::canonicalize() {
+    double referencePosition = qQNaN();
+    if (quant.referenceLane >= 0 && quant.referenceLane < lanes.size() && quant.referenceBand >= 0 &&
+        quant.referenceBand < lanes[quant.referenceLane].bands.size())
+        referencePosition = lanes[quant.referenceLane].bands[quant.referenceBand].position;
+    for (auto &lane : lanes)
+        std::stable_sort(lane.bands.begin(), lane.bands.end(),
+                         [](const Band &a, const Band &b) { return a.position < b.position; });
+    if (std::isfinite(referencePosition)) {
+        const auto &bands = lanes[quant.referenceLane].bands;
+        int found = -1;
+        for (int i = 0; i < bands.size(); ++i)
+            if (std::abs(bands[i].position - referencePosition) < 1e-6) {
+                found = i;
+                break;
+            }
+        quant.referenceBand = found;
+    }
+    // A hand-edited ladder used to be saved under the translated word Custom.
+    static const QStringList customNames{"custom", "Custom", "Tilpasset", "Eigene", "Personalizado"};
+    if (customNames.contains(ladder.preset, Qt::CaseInsensitive))
+        ladder.preset = QStringLiteral("custom");
 }
 
 bool Session::save(const QString &path, QString *error) const {

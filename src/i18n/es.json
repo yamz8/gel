@@ -48,7 +48,7 @@
   "background": "fondo",
   "band volume": "volumen de banda",
   "Display": "Vista",
-  "Only changes how the gel looks. Measurements always use the raw values.": "Solo cambia cómo se ve el gel. Las mediciones siempre usan los valores brutos.",
+  "Invert, brightness, and contrast only change how the gel looks. Measurements use the raw values. Straightening and turning clear lanes.": "Invertir, brillo y contraste solo cambian el aspecto. Las medidas usan los valores en bruto. Enderezar y girar quitan los carriles.",
   "Invert": "Invertir",
   "↺ 90°": "↺ 90°",
   "↻ 90°": "↻ 90°",
@@ -162,5 +162,9 @@
   "This session was saved by a newer version of Gel.": "Esta sesión se guardó con una versión más reciente de Gel.",
   "Could not save %1: %2": "No se pudo guardar %1: %2",
   "Could not open %1: %2": "No se pudo abrir %1: %2",
-  "%1 is not valid JSON: %2": "%1 no es JSON válido: %2"
+  "%1 is not valid JSON: %2": "%1 no es JSON válido: %2",
+  "Straightening cleared the lanes. Press Ctrl+Z to bring them back.": "Enderezar quitó los carriles. Pulsa Ctrl+Z para recuperarlos.",
+  "Lane %1 has no background beside it, so nothing was subtracted.": "El carril %1 no tiene fondo al lado, así que no se restó nada.",
+  "Automatic polarity is uncertain; set whether bands are bright or dark if the volumes look wrong.": "La polaridad automática es incierta; indica si las bandas son claras u oscuras si los volúmenes no cuadran.",
+  "The session beside this image could not be read (%1). Opened the image on its own.": "No se pudo leer la sesión junto a esta imagen (%1). Se abrió solo la imagen."
 }

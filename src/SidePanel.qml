@@ -10,7 +10,7 @@ Rectangle {
 
     component Heading: Label {
         Layout.topMargin: 14
-        font.pixelSize: 12
+        font.pixelSize: win.px(12)
         font.bold: true
         font.capitalization: Font.AllUppercase
         color: win.dim
@@ -18,14 +18,22 @@ Rectangle {
     component Note: Label {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        font.pixelSize: 11
+        font.pixelSize: win.px(11)
         color: win.dim
     }
     component Small: Button {
+        id: button
         focusPolicy: Qt.NoFocus
         flat: true
-        font.pixelSize: 12
+        font.pixelSize: win.px(12)
         Material.roundedScale: theme.radius
+        contentItem: Label {
+            text: button.text
+            font: button.font
+            color: button.highlighted ? theme.accentForeground : win.ink
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+        }
         Layout.preferredHeight: 36
     }
 
@@ -42,13 +50,14 @@ Rectangle {
 
             // ---- Display -------------------------------------------------
             Heading { text: qsTr("Display") }
-            Note { text: qsTr("Only changes how the gel looks. Measurements always use the raw values.") }
+            Note { text: qsTr("Invert, brightness, and contrast only change how the gel looks. Measurements use the raw values. Straightening and turning clear lanes.") }
             RowLayout {
                 Layout.fillWidth: true
                 Switch {
                     text: qsTr("Invert")
                     checked: backend.invert
                     focusPolicy: Qt.NoFocus
+                    Material.roundedScale: theme.radius
                     onToggled: backend.setInvert(checked)
                 }
                 Item { Layout.fillWidth: true }
@@ -61,35 +70,38 @@ Rectangle {
                 columnSpacing: 8
                 rowSpacing: 0
 
-                Label { text: qsTr("Brightness"); font.pixelSize: 12 }
+                Label { text: qsTr("Brightness"); font.pixelSize: win.px(12) }
                 Slider {
                     Layout.fillWidth: true
                     from: -1; to: 1; stepSize: 0.01
                     value: backend.brightness
                     focusPolicy: Qt.NoFocus
+                    Material.roundedScale: theme.radius
                     onMoved: backend.setBrightness(value)
                 }
-                Label { text: (translator.language, backend.brightness.toLocaleString(Qt.locale(), 'f', 2)); font.pixelSize: 12; Layout.preferredWidth: 40 }
+                Label { text: (translator.language, backend.brightness.toLocaleString(Qt.locale(), 'f', 2)); font.pixelSize: win.px(12); Layout.preferredWidth: 40 }
 
-                Label { text: qsTr("Contrast"); font.pixelSize: 12 }
+                Label { text: qsTr("Contrast"); font.pixelSize: win.px(12) }
                 Slider {
                     Layout.fillWidth: true
                     from: 0.2; to: 5; stepSize: 0.01
                     value: backend.contrast
                     focusPolicy: Qt.NoFocus
+                    Material.roundedScale: theme.radius
                     onMoved: backend.setContrast(value)
                 }
-                Label { text: (translator.language, backend.contrast.toLocaleString(Qt.locale(), 'f', 2)); font.pixelSize: 12; Layout.preferredWidth: 40 }
+                Label { text: (translator.language, backend.contrast.toLocaleString(Qt.locale(), 'f', 2)); font.pixelSize: win.px(12); Layout.preferredWidth: 40 }
 
-                Label { text: qsTr("Straighten"); font.pixelSize: 12 }
+                Label { text: qsTr("Straighten"); font.pixelSize: win.px(12) }
                 Slider {
                     Layout.fillWidth: true
                     from: -10; to: 10; stepSize: 0.05
                     value: backend.angle
                     focusPolicy: Qt.NoFocus
+                    Material.roundedScale: theme.radius
                     onMoved: backend.setAngle(value)
                 }
-                Label { text: (translator.language, backend.angle.toLocaleString(Qt.locale(), 'f', 2) + "°"); font.pixelSize: 12; Layout.preferredWidth: 40 }
+                Label { text: (translator.language, backend.angle.toLocaleString(Qt.locale(), 'f', 2) + "°"); font.pixelSize: win.px(12); Layout.preferredWidth: 40 }
             }
             RowLayout {
                 Small { text: qsTr("Crop…"); onClicked: win.setMode("crop") }
@@ -102,10 +114,11 @@ Rectangle {
             Heading { text: qsTr("Lanes") }
             RowLayout {
                 Layout.fillWidth: true
-                Label { text: qsTr("Bands are"); font.pixelSize: 12 }
+                Label { text: qsTr("Bands are"); font.pixelSize: win.px(12) }
                 ComboBox {
                     Layout.fillWidth: true
                     focusPolicy: Qt.NoFocus
+                    Material.roundedScale: theme.radius
                     model: [backend.darkBands ? qsTr("Automatic: dark") : qsTr("Automatic: bright"),
                             qsTr("Bright on dark"), qsTr("Dark on light")]
                     currentIndex: backend.polarity
@@ -128,12 +141,15 @@ Rectangle {
                         Layout.preferredHeight: 28
                         color: backend.selectedLane === index ? theme.accent : "transparent"
                     }
-                    Label { text: index + 1; color: win.dim; font.pixelSize: 12; Layout.preferredWidth: 18 }
+                    Label { text: index + 1; color: win.dim; font.pixelSize: win.px(12); Layout.preferredWidth: 18 }
                     TextField {
                         Layout.fillWidth: true
-                        text: modelData.label
-                        font.pixelSize: 13
+                        property string shown: modelData.label
+                        text: shown
+                        font.pixelSize: win.px(13)
                         selectByMouse: true
+                        Material.roundedScale: theme.radius
+                        onShownChanged: if (!activeFocus) text = shown
                         onEditingFinished: if (text !== modelData.label) backend.setLaneLabel(index, text)
                         onActiveFocusChanged: if (activeFocus) backend.select(index)
                     }
@@ -160,6 +176,7 @@ Rectangle {
                 id: preset
                 Layout.fillWidth: true
                 focusPolicy: Qt.NoFocus
+                Material.roundedScale: theme.radius
                 model: backend.ladderPresets
                 displayText: backend.ladderPreset
                 currentIndex: backend.ladderPresets.indexOf(backend.ladderPreset)
@@ -168,9 +185,12 @@ Rectangle {
             TextField {
                 Layout.fillWidth: true
                 placeholderText: qsTr("Sizes, largest first (%1)").arg(backend.ladderUnit)
-                text: backend.ladderSizes
-                font.pixelSize: 12
+                property string shown: backend.ladderSizes
+                text: shown
+                font.pixelSize: win.px(12)
                 selectByMouse: true
+                Material.roundedScale: theme.radius
+                onShownChanged: if (!activeFocus) text = shown
                 onEditingFinished: if (text !== backend.ladderSizes) backend.setLadderSizes(text)
             }
             Note { text: backend.ladderFit }
@@ -182,15 +202,16 @@ Rectangle {
                 columns: 2
                 columnSpacing: 8
                 rowSpacing: 2
-                Label { text: qsTr("Background"); font.pixelSize: 12 }
+                Label { text: qsTr("Background"); font.pixelSize: win.px(12) }
                 ComboBox {
                     Layout.fillWidth: true
                     focusPolicy: Qt.NoFocus
+                    Material.roundedScale: theme.radius
                     model: [qsTr("Rolling ball"), qsTr("Lane edges"), qsTr("None")]
                     currentIndex: backend.background
                     onActivated: (i) => backend.setBackground(i)
                 }
-                Label { text: qsTr("Ball radius"); font.pixelSize: 12; visible: backend.background === 0 }
+                Label { text: qsTr("Ball radius"); font.pixelSize: win.px(12); visible: backend.background === 0 }
                 SpinBox {
                     Layout.fillWidth: true
                     visible: backend.background === 0
@@ -199,23 +220,26 @@ Rectangle {
                     editable: true
                     onValueModified: backend.setBallRadius(value)
                     textFromValue: (v, locale) => qsTr("%1 px").arg(Number(v).toLocaleString(locale, 'f', 0))
-                    valueFromText: (text, locale) => parseInt(text)
+                    valueFromText: (text, locale) => win.numberFromText(text, locale)
+                    Material.roundedScale: theme.radius
                 }
-                Label { text: qsTr("Normalize to"); font.pixelSize: 12 }
+                Label { text: qsTr("Normalize to"); font.pixelSize: win.px(12) }
                 ComboBox {
                     Layout.fillWidth: true
                     focusPolicy: Qt.NoFocus
+                    Material.roundedScale: theme.radius
                     model: [qsTr("Nothing"), qsTr("A reference lane"), qsTr("A reference band")]
                     currentIndex: backend.normalization
                     onActivated: (i) => backend.setNormalization(i)
                 }
-                Label { text: qsTr("Reference"); font.pixelSize: 12; visible: backend.normalization > 0 }
+                Label { text: qsTr("Reference"); font.pixelSize: win.px(12); visible: backend.normalization > 0 }
                 RowLayout {
                     visible: backend.normalization > 0
                     Layout.fillWidth: true
                     ComboBox {
                         Layout.fillWidth: true
                         focusPolicy: Qt.NoFocus
+                    Material.roundedScale: theme.radius
                         model: backend.lanes.map((l, i) => qsTr("Lane %1").arg(l.label !== "" ? l.label : i + 1))
                         currentIndex: backend.referenceLane
                         onActivated: (i) => backend.setReferenceLane(i)
@@ -224,6 +248,7 @@ Rectangle {
                         visible: backend.normalization === 2
                         Layout.preferredWidth: 110
                         focusPolicy: Qt.NoFocus
+                    Material.roundedScale: theme.radius
                         readonly property var lane: backend.lanes[backend.referenceLane]
                         model: lane ? lane.bands.map((b, i) => qsTr("Band %1").arg(i + 1)) : []
                         currentIndex: backend.referenceBand
@@ -249,7 +274,7 @@ Rectangle {
                         required property string modelData
                         required property int index
                         text: modelData
-                        font.pixelSize: 11
+                        font.pixelSize: win.px(11)
                         font.bold: true
                         color: win.dim
                         Layout.fillWidth: index === 3
@@ -265,14 +290,14 @@ Rectangle {
                         readonly property bool selected: row && backend.selectedLane === row.lane && backend.selectedBand === row.band
                         Layout.fillWidth: column === 3
                         horizontalAlignment: column >= 2 ? Text.AlignRight : Text.AlignLeft
-                        font.pixelSize: 12
+                        font.pixelSize: win.px(12)
                         font.features: { "tnum": 1 }
                         topPadding: 3
                         bottomPadding: 3
                         elide: Text.ElideRight
                         Layout.maximumWidth: column === 0 ? 90 : -1
-                        color: !row ? "white" : selected ? theme.accent : row.saturated && column === 3 ? "#ff7b72"
-                             : row.ladder ? win.dim : "#e6e6ea"
+                        color: !row ? win.ink : selected ? theme.accent : row.saturated && column === 3 ? win.danger
+                             : row.ladder ? win.dim : win.ink
                         text: !row ? "" : column === 0 ? row.label
                             : column === 1 ? (row.band + 1) + (row.reference ? " ★" : "")
                             : column === 2 ? row.size
@@ -296,8 +321,8 @@ Rectangle {
                     required property string modelData
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
-                    font.pixelSize: 11
-                    color: "#e3b341"
+                    font.pixelSize: win.px(11)
+                    color: win.caution
                     text: modelData
                 }
             }

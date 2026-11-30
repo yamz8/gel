@@ -50,7 +50,7 @@ Item {
     }
     function cancelEdit() { editor.visible = false; editor.done = null }
 
-    Rectangle { anchors.fill: parent; color: "#0b0b0d" }
+    Rectangle { anchors.fill: parent; color: theme.colors.darker_background }
 
     // Nothing open yet.
     ColumnLayout {
@@ -60,7 +60,8 @@ Item {
         Label {
             Layout.alignment: Qt.AlignHCenter
             text: qsTr("Open a gel or blot image")
-            font.pixelSize: 22
+            font.pixelSize: win.px(22)
+            color: win.ink
         }
         Label {
             Layout.alignment: Qt.AlignHCenter
@@ -68,12 +69,20 @@ Item {
             color: win.dim
         }
         Button {
+            id: openButton
             Layout.alignment: Qt.AlignHCenter
             text: qsTr("Open…")
             highlighted: true
             focusPolicy: Qt.NoFocus
             Material.roundedScale: theme.radius
             onClicked: backend.openDialog()
+            contentItem: Label {
+                text: openButton.text
+                font: openButton.font
+                color: theme.accentForeground
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+            }
         }
     }
 
@@ -230,9 +239,9 @@ Item {
             horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight
             text: modelData.label
-            font.pixelSize: 12
+            font.pixelSize: win.px(12)
             font.bold: backend.selectedLane === index
-            color: modelData.ladder ? theme.accent : "#e6e6ea"
+            color: modelData.ladder ? theme.accent : win.ink
             MouseArea {
                 anchors.fill: parent
                 anchors.margins: -4
@@ -254,7 +263,7 @@ Item {
             x: Math.max(2, at.x - width - 4)
             y: at.y - height / 2
             text: modelData.text
-            font.pixelSize: 11
+            font.pixelSize: win.px(11)
             color: "#f2f2f4"
             padding: 1
             leftPadding: 3
@@ -270,7 +279,7 @@ Item {
         width: 200
         property var done: null
         Material.roundedScale: theme.radius
-        font.pixelSize: 13
+        font.pixelSize: win.px(13)
         background: Rectangle { color: "#202024"; border.color: theme.accent; radius: Math.min(4, theme.radius) }
         onAccepted: {
             const action = done

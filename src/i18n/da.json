@@ -48,7 +48,7 @@
   "background": "baggrund",
   "band volume": "båndvolumen",
   "Display": "Visning",
-  "Only changes how the gel looks. Measurements always use the raw values.": "Ændrer kun, hvordan gelen ser ud. Målinger bruger altid de rå værdier.",
+  "Invert, brightness, and contrast only change how the gel looks. Measurements use the raw values. Straightening and turning clear lanes.": "Vend om, lysstyrke og kontrast ændrer kun, hvordan gelen ser ud. Målinger bruger de rå værdier. Opretning og drejning fjerner banerne.",
   "Invert": "Vend om",
   "↺ 90°": "↺ 90°",
   "↻ 90°": "↻ 90°",
@@ -160,5 +160,9 @@
   "This session was saved by a newer version of Gel.": "Sessionen er gemt af en nyere version af Gel.",
   "Could not save %1: %2": "Kunne ikke gemme %1: %2",
   "Could not open %1: %2": "Kunne ikke åbne %1: %2",
-  "%1 is not valid JSON: %2": "%1 er ikke gyldig JSON: %2"
+  "%1 is not valid JSON: %2": "%1 er ikke gyldig JSON: %2",
+  "Straightening cleared the lanes. Press Ctrl+Z to bring them back.": "Opretning fjernede banerne. Tryk Ctrl+Z for at få dem tilbage.",
+  "Lane %1 has no background beside it, so nothing was subtracted.": "Bane %1 har ingen baggrund ved siden af, så intet blev trukket fra.",
+  "Automatic polarity is uncertain; set whether bands are bright or dark if the volumes look wrong.": "Automatisk polaritet er usikker; angiv om båndene er lyse eller mørke, hvis volumen ser forkert ud.",
+  "The session beside this image could not be read (%1). Opened the image on its own.": "Sessionen ved siden af billedet kunne ikke læses (%1). Billedet blev åbnet for sig selv."
 }

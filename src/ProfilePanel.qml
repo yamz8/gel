@@ -18,7 +18,7 @@ Rectangle {
         x: 12
         y: 8
         text: panel.profile.raw ? qsTr("Profile of lane %1").arg(panel.profile.label) : qsTr("Select a lane to see its profile.")
-        font.pixelSize: 12
+        font.pixelSize: win.px(12)
         color: win.dim
     }
     Row {
@@ -27,9 +27,9 @@ Rectangle {
         y: 8
         spacing: 14
         visible: !!panel.profile.raw
-        Label { text: "— " + qsTr("signal"); color: "#e6e6ea"; font.pixelSize: 11 }
-        Label { text: "— " + qsTr("background"); color: "#8b8bff"; font.pixelSize: 11 }
-        Label { text: "■ " + qsTr("band volume"); color: theme.accent; font.pixelSize: 11 }
+        Label { text: "— " + qsTr("signal"); color: win.ink; font.pixelSize: win.px(11) }
+        Label { text: "— " + qsTr("background"); color: theme.colors.blue; font.pixelSize: win.px(11) }
+        Label { text: "■ " + qsTr("band volume"); color: theme.accent; font.pixelSize: win.px(11) }
     }
 
     Canvas {
@@ -73,12 +73,12 @@ Rectangle {
                 ctx.fill()
             }
             ctx.lineWidth = 1
-            ctx.strokeStyle = "#8b8bff"
+            ctx.strokeStyle = theme.colors.blue
             ctx.beginPath()
             for (let i = 0; i < n; ++i) i ? ctx.lineTo(X(i), Y(bg[i])) : ctx.moveTo(X(i), Y(bg[i]))
             ctx.stroke()
             ctx.lineWidth = 1.5
-            ctx.strokeStyle = "#e6e6ea"
+            ctx.strokeStyle = win.ink
             ctx.beginPath()
             for (let i = 0; i < n; ++i) i ? ctx.lineTo(X(i), Y(raw[i])) : ctx.moveTo(X(i), Y(raw[i]))
             ctx.stroke()

@@ -11,11 +11,12 @@ ApplicationWindow {
     minimumHeight: 560
     visible: true
     title: backend.hasImage ? (backend.dirty ? "• " : "") + backend.fileName + " — Gel" : "Gel"
-    color: "#0e0e10"
+    color: theme.background
 
-    Material.theme: Material.Dark
+    Material.theme: theme.light ? Material.Light : Material.Dark
     Material.accent: theme.accent
-    Material.roundedScale: theme.radius
+    Material.background: theme.background
+    Material.foreground: theme.foreground
 
     // normal, bands, arrow, text, or crop: what a click on the gel does.
     property string mode: "normal"
@@ -24,9 +25,25 @@ ApplicationWindow {
     // Where the pointer is over the gel, in frame pixels.
     property point pointer: Qt.point(0, 0)
     property bool pointerInside: false
-    readonly property color panel: "#17171a"
-    readonly property color line: "#2a2a2f"
-    readonly property color dim: "#9a9aa2"
+    readonly property color panel: theme.colors.lighter_background
+    readonly property color line: theme.colors.selection
+    readonly property color dim: theme.colors.muted
+    readonly property color ink: theme.foreground
+    readonly property color danger: theme.colors.red
+    readonly property color caution: theme.colors.yellow
+    // Desktop text size, 12 px at the default. Child files call win.px().
+    function px(n) { return Math.max(1, Math.round(n * theme.textSize / 12)) }
+    // Spin boxes append a unit and format with the locale, including a group
+    // separator that parseInt would stop at.
+    function numberFromText(text, locale) {
+        let cleaned = text
+        const group = locale.groupSeparator
+        if (group.length)
+            cleaned = cleaned.split(group).join("")
+        cleaned = cleaned.replace(/[^0-9.,\-]/g, "")
+        const value = Number.fromLocaleString(locale, cleaned)
+        return Number.isFinite(value) ? value : 0
+    }
     // Typing in a field must not trigger the one-letter shortcuts.
     readonly property bool typing: activeFocusItem !== null && activeFocusItem.cursorVisible !== undefined
     readonly property bool overlay: helpVisible || exportDialog.visible || confirm.visible || gelView.editing

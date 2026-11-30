@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
+#include <QJsonDocument>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickItem>
@@ -331,6 +332,171 @@ private slots:
         w.key(Qt::Key_Z, Qt::ControlModifier);
         QCOMPARE(w.backend->frameWidth(), 760);
         QCOMPARE(w.backend->session().lanes.size(), 8);
+    }
+
+    void referenceFollowsItsBand() {
+        QTemporaryDir dir;
+        const QString image = dir.filePath("bands.png");
+        Synthetic gel;
+        gel.width = 160;
+        gel.height = 280;
+        gel.background = 1500;
+        gel.lanes << SyntheticLane{80, 31, {{50, 1000, 4}, {120, 8000, 4}, {190, 2000, 4}}};
+        QVERIFY(gel.qimage().save(image));
+        FakePicker picker;
+        Backend backend(&picker);
+        QVERIFY(backend.openPath(image));
+        backend.detect(true);
+        QCOMPARE(backend.session().lanes[0].bands.size(), 3);
+        backend.useAsReference(0, 1);
+        const double control = backend.session().lanes[0].bands[1].position;
+        backend.select(0, 0);
+        backend.removeSelected();
+        QCOMPARE(backend.referenceBand(), 0);
+        QCOMPARE(backend.session().lanes[0].bands[backend.referenceBand()].position, control);
+        QVERIFY(std::abs(backend.analysis().forLane(0)[0].normalized - 1) < 0.01);
+        QVERIFY(backend.warnings().isEmpty());
+        backend.select(0, 0);
+        backend.removeSelected();
+        QCOMPARE(backend.referenceBand(), -1);
+        QVERIFY(!backend.warnings().isEmpty());
+    }
+
+    void nudgingABandPastItsNeighborKeepsItsIdentity() {
+        QTemporaryDir dir;
+        const QString image = dir.filePath("nudge.png");
+        Synthetic gel;
+        gel.width = 160;
+        gel.height = 280;
+        gel.background = 1500;
+        gel.lanes << SyntheticLane{80, 31, {{80, 4000, 4}, {160, 4000, 4}}};
+        QVERIFY(gel.qimage().save(image));
+        FakePicker picker;
+        Backend backend(&picker);
+        QVERIFY(backend.openPath(image));
+        backend.detect(true);
+        backend.toggleLadder(0);
+        backend.select(0, 1);
+        const double moved = backend.session().lanes[0].bands[1].position;
+        backend.nudge(0, backend.session().lanes[0].bands[0].position - moved - 30);
+        QVERIFY(backend.session().lanes[0].bands[0].position < backend.session().lanes[0].bands[1].position);
+        QCOMPARE(backend.selectedBand(), 0);
+        const auto shown = backend.lanes()[0].toMap().value("bands").toList();
+        QCOMPARE(shown[0].toMap().value("position").toDouble(), backend.analysis().forLane(0)[0].position);
+    }
+
+    void straighteningClearsLanesAndUndoRestoresThem() {
+        QTemporaryDir dir;
+        const QString image = dir.filePath("turn.png");
+        QVERIFY(Synthetic::demo().qimage().save(image));
+        FakePicker picker;
+        Backend backend(&picker);
+        QVERIFY(backend.openPath(image));
+        backend.detect(true);
+        const int lanes = int(backend.session().lanes.size());
+        QVERIFY(lanes > 0);
+        backend.setAngle(2);
+        QVERIFY(backend.session().lanes.isEmpty());
+        QCOMPARE(backend.angle(), 2.0);
+        QVERIFY(backend.status().contains("Straightening"));
+        backend.undo();
+        QCOMPARE(backend.session().lanes.size(), lanes);
+        QCOMPARE(backend.angle(), 0.0);
+    }
+
+    void cropSurvivesQuarterTurns() {
+        QTemporaryDir dir;
+        const QString image = dir.filePath("crop.png");
+        Synthetic gel;
+        gel.width = 160;
+        gel.height = 280;
+        QVERIFY(gel.qimage().save(image));
+        FakePicker picker;
+        Backend backend(&picker);
+        QVERIFY(backend.openPath(image));
+        backend.setCrop(0, 0, 160, 280);
+        backend.rotate(1);
+        QCOMPARE(backend.crop(), QRectF(0, 0, 280, 160));
+        backend.rotate(1);
+        QCOMPARE(backend.crop(), QRectF(0, 0, 160, 280));
+        backend.rotate(-1);
+        backend.rotate(-1);
+        QCOMPARE(backend.crop(), QRectF(0, 0, 160, 280));
+        backend.setCrop(10, 20, 100, 200);
+        backend.rotate(1);
+        QCOMPARE(backend.crop().x(), 60.0);
+        QCOMPARE(backend.crop().y(), 10.0);
+        QCOMPARE(backend.crop().width(), 200.0);
+        QCOMPARE(backend.crop().height(), 100.0);
+    }
+
+    void changedImageIsDirty() {
+        QTemporaryDir dir;
+        const QString image = dir.filePath("hash.png");
+        QVERIFY(Synthetic::demo().qimage().save(image));
+        FakePicker picker;
+        Backend backend(&picker);
+        QVERIFY(backend.openPath(image));
+        backend.addLane(80);
+        QVERIFY(backend.save());
+        QFile file(image);
+        QVERIFY(file.open(QIODevice::Append));
+        file.write("x");
+        file.close();
+        Backend again(&picker);
+        QVERIFY(again.openPath(image));
+        QVERIFY(again.statusIsError());
+        QVERIFY(again.dirty());
+    }
+
+    void brokenSidecarDoesNotBlockTheImage() {
+        QTemporaryDir dir;
+        const QString image = dir.filePath("blocked.png");
+        QVERIFY(Synthetic::demo().qimage().save(image));
+        QFile broken(Session::sessionPathFor(image));
+        QVERIFY(broken.open(QIODevice::WriteOnly));
+        broken.write("{not json");
+        broken.close();
+        FakePicker picker;
+        Backend backend(&picker);
+        QVERIFY(backend.openPath(image));
+        QVERIFY(backend.hasImage());
+        QVERIFY(backend.session().lanes.isEmpty());
+        QVERIFY(backend.status().contains("blocked.gel"));
+    }
+
+    void undoRestoresTheLaneThatWasDragged() {
+        QTemporaryDir dir;
+        const QString image = dir.filePath("lanes.png");
+        QVERIFY(Synthetic::demo().qimage().save(image));
+        FakePicker picker;
+        Backend backend(&picker);
+        QVERIFY(backend.openPath(image));
+        backend.addLane(40);
+        backend.addLane(90);
+        backend.select(0);
+        const auto lane = backend.session().lanes[0];
+        backend.setLaneGeometry(0, 120, lane.width, lane.top, lane.bottom);
+        QVERIFY(std::abs(backend.session().lanes[backend.selectedLane()].center - 120) < 1);
+        backend.undo();
+        QCOMPARE(backend.selectedLane(), 0);
+        QVERIFY(std::abs(backend.session().lanes[0].center - 40) < 1);
+    }
+
+    void customLadderIsNotTranslatedIntoTheFile() {
+        QTemporaryDir dir;
+        const QString image = dir.filePath("ladder.png");
+        QVERIFY(Synthetic::demo().qimage().save(image));
+        FakePicker picker;
+        Backend backend(&picker);
+        QVERIFY(backend.openPath(image));
+        backend.setLadderSizes("9999; 111");
+        QCOMPARE(backend.session().ladder.preset, QString("custom"));
+        QVERIFY(backend.save());
+        QFile file(Session::sessionPathFor(image));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const auto json = QJsonDocument::fromJson(file.readAll()).object().value("ladder").toObject();
+        QCOMPARE(json.value("preset").toString(), QString("custom"));
     }
 };
 

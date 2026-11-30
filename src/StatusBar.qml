@@ -4,7 +4,7 @@ import QtQuick.Controls.Material
 import QtQuick.Layouts
 
 Rectangle {
-    implicitHeight: 28
+    implicitHeight: win.px(28)
     color: win.panel
 
     Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: win.line }
@@ -18,8 +18,8 @@ Rectangle {
         Label {
             Layout.fillWidth: true
             text: backend.status
-            color: backend.statusIsError ? "#ff7b72" : win.dim
-            font.pixelSize: 12
+            color: backend.statusIsError ? win.danger : win.dim
+            font.pixelSize: win.px(12)
             elide: Text.ElideRight
         }
         Label {
@@ -29,7 +29,7 @@ Rectangle {
                 : win.mode === "text" ? qsTr("Click where the label goes")
                 : qsTr("Drag the area to keep")
             color: theme.accent
-            font.pixelSize: 12
+            font.pixelSize: win.px(12)
         }
         Label {
             visible: backend.hasImage && win.pointerInside
@@ -38,7 +38,7 @@ Rectangle {
                 .arg(Math.round(win.pointer.x)).arg(Math.round(win.pointer.y))
                 .arg(isNaN(raw) ? "–" : Math.round(raw).toLocaleString(Qt.locale(), 'f', 0))
             color: win.dim
-            font.pixelSize: 12
+            font.pixelSize: win.px(12)
             font.features: { "tnum": 1 }
         }
     }

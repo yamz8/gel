@@ -143,12 +143,12 @@ double evaluate(const std::vector<double> &c, double t) {
 }
 } // namespace
 
-bool darkBands(const GelImage &image) {
-    // Bands are the long tail of the histogram: above the background for
-    // bright bands, below it for dark ones. Taking out each row's and then
-    // each column's median first keeps a gradient across the scan from
-    // looking like a tail.
+// Residual tails after each row's and then each column's median, so a gradient
+// across the scan is not a tail. Returns the low-side and high-side extents.
+static std::pair<double, double> polarityTails(const GelImage &image) {
     const int w = image.width(), h = image.height();
+    if (w < 2 || h < 2)
+        return {0, 0};
     const int step = std::max(1, std::max(w, h) / 400);
     const int cols = (w + step - 1) / step, rows = (h + step - 1) / step;
     std::vector<double> grid(size_t(cols) * rows), line;
@@ -170,7 +170,62 @@ bool darkBands(const GelImage &image) {
             grid[size_t(r) * cols + c] -= m;
     }
     const double low = percentile(grid, .002), high = percentile(grid, .998), mid = median(grid);
-    return mid - low > high - mid;
+    return {std::max(0.0, mid - low), std::max(0.0, high - mid)};
+}
+
+// A band that fills most of a row pulls that row's median off the gel's
+// background. The background is the median of the row medians (bands are a
+// minority of rows); rows that have left it are the wide band, and whether
+// they left upward or downward is the polarity.
+static bool wideBandDark(const GelImage &image, bool *found) {
+    *found = false;
+    const int w = image.width(), h = image.height();
+    if (w < 8 || h < 8)
+        return false;
+    const int step = std::max(1, std::max(w, h) / 400);
+    const int cols = (w + step - 1) / step, rows = (h + step - 1) / step;
+    std::vector<double> rowMedian(rows), line, all;
+    for (int r = 0; r < rows; ++r) {
+        line.clear();
+        for (int c = 0; c < cols; ++c) {
+            const double v = image.at(c * step, r * step);
+            line.push_back(v);
+            all.push_back(v);
+        }
+        rowMedian[r] = median(line);
+    }
+    const double background = median(rowMedian);
+    const double scale = std::max(1.0, percentile(all, .98) - percentile(all, .02));
+    double shift = 0;
+    int counted = 0;
+    for (double m : rowMedian) {
+        if (std::abs(m - background) < .15 * scale)
+            continue;
+        shift += m - background;
+        ++counted;
+    }
+    // A handful of rows is a band; most of the gel leaving the median is a gradient.
+    if (counted < std::max(2, rows / 20) || counted > rows / 2)
+        return false;
+    *found = true;
+    return shift < 0;
+}
+
+bool darkBands(const GelImage &image, bool *uncertain) {
+    bool wide = false;
+    const bool wideDark = wideBandDark(image, &wide);
+    const auto [darkTail, brightTail] = polarityTails(image);
+    const double winner = std::max(brightTail, darkTail), loser = std::min(brightTail, darkTail);
+    const bool residualUncertain = winner < 1 || winner < loser * 1.5;
+    if (wide) {
+        // The residual test treats a row-filling band as the background.
+        if (uncertain)
+            *uncertain = residualUncertain || wideDark != (darkTail > brightTail);
+        return wideDark;
+    }
+    if (uncertain)
+        *uncertain = residualUncertain;
+    return darkTail > brightTail;
 }
 
 bool resolveDark(const GelImage &image, Polarity polarity) {
@@ -284,16 +339,25 @@ Profile laneProfile(const Frame &frame, const Lane &lane, bool dark, const Quant
 
     profile.raw.resize(rows);
     profile.saturated.resize(rows);
+    // Pixel centers inside the lane, not the midpoints of the volume samples.
+    // An even width samples halfway between pixels, and a saturated pixel
+    // blended with its neighbor would otherwise never be counted.
+    const int x0 = int(std::ceil(left)), x1 = int(std::floor(left + lane.width - 1e-6));
     for (int i = 0; i < rows; ++i) {
         double sum = 0;
-        int saturated = 0;
-        for (int j = 0; j < columns; ++j) {
-            const double raw = frame.sample(left + (j + .5) * step, top + i);
-            if (dark ? raw <= .5 : raw >= maxValue - .5)
-                ++saturated;
-            sum += signal(raw, maxValue, dark);
-        }
+        for (int j = 0; j < columns; ++j)
+            sum += signal(frame.sample(left + (j + .5) * step, top + i), maxValue, dark);
         profile.raw[i] = sum / columns;
+        int saturated = 0;
+        for (int x = x0; x <= x1; ++x) {
+            const QPointF raw = frame.toRaw(QPointF(x, top + i));
+            const int rx = int(std::lround(raw.x())), ry = int(std::lround(raw.y()));
+            if (rx < 0 || ry < 0 || rx >= image->width() || ry >= image->height())
+                continue;
+            const double value = image->at(rx, ry);
+            if (dark ? value <= .5 : value >= maxValue - .5)
+                ++saturated;
+        }
         profile.saturated[i] = saturated;
     }
 
@@ -304,6 +368,7 @@ Profile laneProfile(const Frame &frame, const Lane &lane, bool dark, const Quant
         // follow a background that changes down the gel.
         const double strip = std::max(3.0, lane.width * .15), gap = 2;
         std::vector<double> background(rows);
+        bool any = false;
         for (int i = 0; i < rows; ++i) {
             double sum = 0;
             int count = 0;
@@ -315,8 +380,12 @@ Profile laneProfile(const Frame &frame, const Lane &lane, bool dark, const Quant
                     ++count;
                 }
             }
+            any = any || count > 0;
             background[i] = count ? sum / count : 0;
         }
+        // A lane that fills the frame has no strip beside it. Leave the
+        // background at zero and say so, rather than pretending it was subtracted.
+        profile.backgroundMissing = !any;
         profile.background = smooth(background, 3);
     } else {
         profile.background.assign(rows, 0);
@@ -451,6 +520,22 @@ Band bandAt(const Profile &profile, double y) {
     return band;
 }
 
+QList<Band> mergeBands(const QList<Band> &existing, const QList<Band> &detected) {
+    QList<Band> bands;
+    for (const auto &band : existing)
+        if (band.manual)
+            bands << band;
+    for (const auto &found : detected) {
+        const bool overlaps = std::any_of(bands.begin(), bands.end(), [&](const Band &band) {
+            return found.position >= band.lower && found.position <= band.upper;
+        });
+        if (!overlaps)
+            bands << found;
+    }
+    std::sort(bands.begin(), bands.end(), [](const Band &a, const Band &b) { return a.position < b.position; });
+    return bands;
+}
+
 LadderFit fitLadder(const QList<double> &positionsIn, const QList<double> &sizesIn) {
     LadderFit fit;
     QList<double> positions = positionsIn, sizes = sizesIn;
@@ -540,11 +625,17 @@ QList<BandResult> Results::forLane(int lane) const {
 
 Results quantify(const Frame &frame, const Session &session) {
     Results results;
-    results.dark = resolveDark(*frame.image(), session.quant.polarity);
+    bool uncertain = false;
+    results.dark = session.quant.polarity == Polarity::Dark ||
+                   (session.quant.polarity == Polarity::Auto && darkBands(*frame.image(), &uncertain));
+    if (session.quant.polarity == Polarity::Auto && uncertain)
+        results.warnings << tr("Automatic polarity is uncertain; set whether bands are bright or dark if the volumes look wrong.");
 
     QList<QList<Band>> sorted;
     for (const auto &lane : session.lanes) {
         results.profiles << laneProfile(frame, lane, results.dark, session.quant);
+        if (results.profiles.last().backgroundMissing)
+            results.warnings << tr("Lane %1 has no background beside it, so nothing was subtracted.").arg(lane.label);
         QList<Band> bands = lane.bands;
         std::sort(bands.begin(), bands.end(), [](const Band &a, const Band &b) { return a.position < b.position; });
         sorted << bands;
@@ -623,10 +714,9 @@ Results quantify(const Frame &frame, const Session &session) {
     return results;
 }
 
-QString formatSize(double size, const QString &unit) {
+QString formatSize(double size, const QString &unit, const QLocale &locale) {
     if (!std::isfinite(size))
         return {};
-    const QLocale locale;
     auto significant = [&](double v) {
         // Three significant figures, without trailing zeros.
         const int decimals = v >= 100 ? 0 : v >= 10 ? 1 : 2;

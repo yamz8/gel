@@ -41,7 +41,9 @@ recomputes them from the image, which Gel never modifies.
      first) and `ladder.unit` (`bp` or `kDa`).
    - Normalization: `quantification.normalization` is `none`, `lane` (divide by
      the reference lane's total), or `band` (divide by one band, such as a
-     loading control); set `referenceLane` and `referenceBand` (zero-based).
+     loading control); set `referenceLane` and `referenceBand` (zero-based,
+    after bands are sorted from the top). A hand-edited ladder is `preset:
+    "custom"`, never a translated word.
    - Background: `quantification.background` is `rolling-ball` (with
      `ballRadius` in pixels, larger than the widest band), `lane-edges`, or
      `none`.
@@ -58,4 +60,5 @@ recomputes them from the image, which Gel never modifies.
 Volume is the sum of background-subtracted pixel values in the band, so it is
 only comparable within one image. Bands with saturated pixels are
 underestimated; say so and suggest a shorter exposure. Sizes marked
-`extrapolated` lie outside the ladder and are unreliable.
+`extrapolated` lie outside the ladder and are unreliable. For a ladder band,
+`ladderSize` is the marker size assigned to it; `size` is the fitted estimate.

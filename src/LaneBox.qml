@@ -92,7 +92,7 @@ Item {
                 anchors.leftMargin: 4
                 y: (mark.modelData.position - mark.modelData.lower) * box.s - height / 2
                 text: mark.modelData.size
-                font.pixelSize: 11
+                font.pixelSize: win.px(11)
                 color: "#f2f2f4"
                 padding: 1
                 leftPadding: 3
@@ -121,8 +121,8 @@ Item {
         onPositionChanged: (mouse) => {
             const p = mapToItem(box.parent, mouse.x, mouse.y)
             const ddx = (p.x - start.x) / box.s, ddy = (p.y - start.y) / box.s
-            if (edge === "left") { box.dLeft = ddx; box.dRight = -ddx }
-            else if (edge === "right") { box.dRight = ddx; box.dLeft = -ddx }
+            if (edge === "left") box.dLeft = ddx
+            else if (edge === "right") box.dRight = ddx
             else if (edge === "top") box.dTop = ddy
             else box.dBottom = ddy
         }
