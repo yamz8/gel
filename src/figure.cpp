@@ -283,13 +283,14 @@ QByteArray csv(const Session &session, const Analysis::Results &results) {
     auto value = [](double v, int decimals) { return std::isfinite(v) ? QString::number(v, 'f', decimals) : QString(); };
     QString out;
     QTextStream stream(&out);
-    stream << "lane,label,band,position_px,size,size_unit,extrapolated,raw_volume,normalized_volume,"
+    stream << "lane,label,band,position_px,size,ladder_size,size_unit,extrapolated,raw_volume,normalized_volume,"
               "saturated_pixels,ladder\n";
     for (const auto &b : results.bands) {
         stream << b.lane + 1 << ',' << quote(b.laneLabel) << ',' << b.band + 1 << ',' << value(b.position, 2) << ','
-               << value(b.size, 1) << ',' << (std::isfinite(b.size) ? session.ladder.unit : QString()) << ','
-               << (std::isfinite(b.size) ? (b.extrapolated ? "yes" : "no") : "") << ',' << value(b.volume, 1) << ','
-               << value(b.normalized, 4) << ',' << b.saturatedPixels << ',' << (b.ladder ? "yes" : "no") << '\n';
+               << value(b.size, 1) << ',' << (b.ladder ? value(b.ladderSize, 1) : QString()) << ','
+               << (std::isfinite(b.size) || (b.ladder && std::isfinite(b.ladderSize)) ? session.ladder.unit : QString())
+               << ',' << (std::isfinite(b.size) ? (b.extrapolated ? "yes" : "no") : "") << ',' << value(b.volume, 1)
+               << ',' << value(b.normalized, 4) << ',' << b.saturatedPixels << ',' << (b.ladder ? "yes" : "no") << '\n';
     }
     stream.flush();
     return out.toUtf8();

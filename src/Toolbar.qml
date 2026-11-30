@@ -4,7 +4,7 @@ import QtQuick.Controls.Material
 import QtQuick.Layouts
 
 Rectangle {
-    implicitHeight: 48
+    implicitHeight: win.px(48)
     color: win.panel
     Material.roundedScale: theme.radius
 
@@ -14,7 +14,8 @@ Rectangle {
         property string key
         property string tip
         focusPolicy: Qt.NoFocus
-        font.pixelSize: 13
+        font.pixelSize: win.px(13)
+        Material.roundedScale: theme.radius
         ToolTip.visible: hovered && (tip !== "" || key !== "")
         ToolTip.delay: 500
         ToolTip.text: key === "" ? tip : tip + "  (" + key + ")"
@@ -37,7 +38,7 @@ Rectangle {
             enabled: backend.hasImage; highlighted: true; onClicked: backend.detect(false)
         }
         Tool { text: qsTr("Lane"); key: "L"; tip: qsTr("Add a lane under the pointer"); enabled: backend.hasImage
-            onClicked: backend.addLane(backend.crop.x + backend.crop.width / 2) }
+            onClicked: backend.addLane(win.pointerInside ? win.pointer.x : backend.crop.x + backend.crop.width / 2) }
         Tool { text: qsTr("Bands"); key: "B"; tip: qsTr("Click in a lane to add or remove a band"); enabled: backend.hasImage
             checkable: true; checked: win.mode === "bands"; onClicked: win.setMode("bands") }
         Tool { text: qsTr("Arrow"); key: "A"; tip: qsTr("Drag to draw an arrow"); enabled: backend.hasImage
@@ -58,7 +59,7 @@ Rectangle {
         Label {
             text: backend.imageInfo
             color: win.dim
-            font.pixelSize: 12
+            font.pixelSize: win.px(12)
             elide: Text.ElideMiddle
             Layout.maximumWidth: 260
         }

@@ -30,12 +30,12 @@ Popup {
             then()
     }
 
-    background: Rectangle { color: "#1b1b1f"; radius: theme.radius; border.color: win.line }
+    background: Rectangle { color: win.panel; radius: theme.radius; border.color: win.line }
 
     ColumnLayout {
         anchors.fill: parent
         spacing: 12
-        Label { text: qsTr("Save changes to %1?").arg(backend.fileName); font.pixelSize: 17; Layout.fillWidth: true; wrapMode: Text.Wrap }
+        Label { text: qsTr("Save changes to %1?").arg(backend.fileName); font.pixelSize: win.px(17); color: win.ink; Layout.fillWidth: true; wrapMode: Text.Wrap }
         Label {
             text: qsTr("The lanes, bands, and annotations will be lost if you don't save them.")
             color: win.dim
@@ -44,10 +44,23 @@ Popup {
         }
         RowLayout {
             Layout.fillWidth: true
-            Button { text: qsTr("Discard"); flat: true; onClicked: dialog.finish(false) }
+            Button { text: qsTr("Discard"); flat: true; Material.roundedScale: theme.radius; onClicked: dialog.finish(false) }
             Item { Layout.fillWidth: true }
-            Button { text: qsTr("Cancel"); flat: true; onClicked: { dialog.action = null; dialog.close() } }
-            Button { text: qsTr("Save"); highlighted: true; onClicked: dialog.finish(true) }
+            Button { text: qsTr("Cancel"); flat: true; Material.roundedScale: theme.radius; onClicked: { dialog.action = null; dialog.close() } }
+            Button {
+                id: saveButton
+                text: qsTr("Save")
+                highlighted: true
+                Material.roundedScale: theme.radius
+                onClicked: dialog.finish(true)
+                contentItem: Label {
+                    text: saveButton.text
+                    font: saveButton.font
+                    color: theme.accentForeground
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
+            }
         }
     }
 }

@@ -13,9 +13,19 @@
 
 namespace {
 // Positions turn with the frame: a clockwise quarter turn of a frame of
-// height h moves (x, y) to (h - 1 - y, x).
+// height h moves a pixel center (x, y) to (h - 1 - y, x).
 QPointF turn(QPointF p, int direction, int width, int height) {
     return direction > 0 ? QPointF(height - 1 - p.y(), p.x()) : QPointF(p.y(), width - 1 - p.x());
+}
+
+// A crop is an edge rectangle, [x, x+width) x [y, y+height), not a pair of
+// pixel centers. Using the pixel-center transform on its exclusive corner
+// shifts it by a pixel and, against the edge, drops one.
+QRectF turnRect(QRectF rect, int direction, int width, int height) {
+    auto edge = [&](QPointF p) {
+        return direction > 0 ? QPointF(height - p.y(), p.x()) : QPointF(p.y(), width - p.x());
+    };
+    return QRectF(edge(rect.topLeft()), edge(rect.bottomRight())).normalized();
 }
 
 QString formatNumber(double value, int decimals) {
@@ -69,17 +79,29 @@ bool Backend::openPath(const QString &path) {
     QString error;
     Session session;
     QString sessionPath;
+    QString sidecarWarning;
     const bool isSession = QFileInfo(path).suffix().toLower() == "gel";
     const QString beside = Session::sessionPathFor(path);
     if (isSession || QFileInfo::exists(beside)) {
         sessionPath = QFileInfo(isSession ? path : beside).absoluteFilePath();
         session = Session::load(sessionPath, &error);
         if (!error.isEmpty()) {
-            setStatus(error, true);
-            return false;
-        }
-        if (!isSession)
+            // A broken session file is an error. A broken sidecar must not
+            // stop the image itself from opening.
+            if (isSession) {
+                setStatus(error, true);
+                return false;
+            }
+            sidecarWarning = error;
+            error.clear();
+            session = {};
+            sessionPath.clear();
             session.imagePath = QFileInfo(path).absoluteFilePath();
+            const LadderPreset preset = ::ladderPresets().first();
+            session.ladder = {-1, preset.name, preset.sizes, preset.unit};
+        } else if (!isSession) {
+            session.imagePath = QFileInfo(path).absoluteFilePath();
+        }
     } else {
         session.imagePath = QFileInfo(path).absoluteFilePath();
         const LadderPreset preset = ::ladderPresets().first();
@@ -91,16 +113,31 @@ bool Backend::openPath(const QString &path) {
         setStatus(error, true);
         return false;
     }
-    const bool changed = !session.imageSha256.isEmpty() && session.imageSha256 != image.sha256();
+    const QByteArray previousHash = session.imageSha256;
+    const bool changed = !previousHash.isEmpty() && previousHash != image.sha256();
     session.imageSha256 = image.sha256();
     m_image = std::move(image);
     reset(session, sessionPath);
-    if (changed)
+    if (changed) {
+        // The file on disk still has the old hash. Leave the document dirty
+        // so quitting asks to save it, instead of repeating the warning forever.
+        Session onDisk = m_session;
+        onDisk.imageSha256 = previousHash;
+        m_saved = QJsonDocument(onDisk.toJson()).toJson(QJsonDocument::Compact);
+        if (dirty() != m_wasDirty) {
+            m_wasDirty = dirty();
+            emit dirtyChanged();
+        }
         setStatus(tr("The image has changed since this session was saved."), true);
-    else if (!sessionPath.isEmpty())
+    } else if (!sidecarWarning.isEmpty()) {
+        setStatus(tr("The session beside this image could not be read (%1). Opened the image on its own.")
+                      .arg(sidecarWarning),
+                  true);
+    } else if (!sessionPath.isEmpty()) {
         setStatus(tr("Opened %1").arg(QFileInfo(sessionPath).fileName()));
-    else
+    } else {
         setStatus(tr("Press Space to find lanes and bands."));
+    }
     return true;
 }
 
@@ -177,11 +214,12 @@ template <typename Edit> void Backend::edit(const QString &key, Change change, E
     if (!hasImage())
         return;
     const Session before = m_session;
+    const int lane = m_selectedLane, band = m_selectedBand, annotation = m_selectedAnnotation;
     apply();
     if (m_session.toJson() == before.toJson())
         return;
     if (!sameUndoKey(key) || m_undo.isEmpty())
-        m_undo << before;
+        m_undo << History{before, lane, band, annotation};
     if (m_undo.size() > 200)
         m_undo.removeFirst();
     m_redo.clear();
@@ -261,6 +299,49 @@ void Backend::sortLanes() {
     m_session.lanes = sorted;
 }
 
+void Backend::sortBands(int lane) {
+    if (lane < 0 || lane >= m_session.lanes.size())
+        return;
+    auto &bands = m_session.lanes[lane].bands;
+    const double selected = m_selectedLane == lane && m_selectedBand >= 0 && m_selectedBand < bands.size()
+                                ? bands[m_selectedBand].position
+                                : qQNaN();
+    const double reference = m_session.quant.referenceLane == lane && m_session.quant.referenceBand >= 0 &&
+                                     m_session.quant.referenceBand < bands.size()
+                                 ? bands[m_session.quant.referenceBand].position
+                                 : qQNaN();
+    std::stable_sort(bands.begin(), bands.end(), [](const Band &a, const Band &b) { return a.position < b.position; });
+    auto indexOf = [&](double position) {
+        if (!std::isfinite(position))
+            return -1;
+        for (int i = 0; i < bands.size(); ++i)
+            if (std::abs(bands[i].position - position) < 1e-6)
+                return i;
+        return -1;
+    };
+    if (std::isfinite(selected))
+        m_selectedBand = indexOf(selected);
+    if (std::isfinite(reference))
+        m_session.quant.referenceBand = indexOf(reference);
+}
+
+void Backend::dropBand(int lane, int band) {
+    if (lane < 0 || lane >= m_session.lanes.size() || band < 0 || band >= m_session.lanes[lane].bands.size())
+        return;
+    const bool reference = m_session.quant.referenceLane == lane && m_session.quant.referenceBand == band;
+    m_session.lanes[lane].bands.removeAt(band);
+    if (reference)
+        m_session.quant.referenceBand = -1;
+    else if (m_session.quant.referenceLane == lane && m_session.quant.referenceBand > band)
+        --m_session.quant.referenceBand;
+    if (m_selectedLane == lane) {
+        if (m_selectedBand == band)
+            m_selectedBand = -1;
+        else if (m_selectedBand > band)
+            --m_selectedBand;
+    }
+}
+
 void Backend::detect(bool lanesToo) {
     if (!hasImage())
         return;
@@ -271,22 +352,34 @@ void Backend::detect(bool lanesToo) {
             if (m_session.ladder.lane >= m_session.lanes.size())
                 m_session.ladder.lane = -1;
         }
+        // Remember the reference peak so a re-detect doesn't point it at
+        // whichever band happens to land on the old index.
+        const double reference = m_session.quant.referenceLane >= 0 &&
+                                         m_session.quant.referenceLane < m_session.lanes.size() &&
+                                         m_session.quant.referenceBand >= 0 &&
+                                         m_session.quant.referenceBand <
+                                             m_session.lanes[m_session.quant.referenceLane].bands.size()
+                                     ? m_session.lanes[m_session.quant.referenceLane].bands[m_session.quant.referenceBand].position
+                                     : qQNaN();
         // Bands picked by hand stay; detected ones are found again around them.
-        for (auto &lane : m_session.lanes) {
-            QList<Band> bands;
-            for (const auto &band : lane.bands)
-                if (band.manual)
-                    bands << band;
+        for (int i = 0; i < m_session.lanes.size(); ++i) {
+            auto &lane = m_session.lanes[i];
             const auto profile = Analysis::laneProfile(m_frame, lane, dark, m_session.quant);
-            for (const auto &found : Analysis::detectBands(profile)) {
-                const bool overlaps = std::any_of(bands.begin(), bands.end(), [&](const Band &b) {
-                    return found.position >= b.lower && found.position <= b.upper;
-                });
-                if (!overlaps)
-                    bands << found;
+            lane.bands = Analysis::mergeBands(lane.bands, Analysis::detectBands(profile));
+        }
+        if (std::isfinite(reference) && m_session.quant.referenceLane >= 0 &&
+            m_session.quant.referenceLane < m_session.lanes.size()) {
+            const auto &bands = m_session.lanes[m_session.quant.referenceLane].bands;
+            int found = -1;
+            double best = 1.5;
+            for (int i = 0; i < bands.size(); ++i) {
+                const double distance = std::abs(bands[i].position - reference);
+                if (distance <= best) {
+                    best = distance;
+                    found = i;
+                }
             }
-            std::sort(bands.begin(), bands.end(), [](const Band &a, const Band &b) { return a.position < b.position; });
-            lane.bands = bands;
+            m_session.quant.referenceBand = found;
         }
     });
     int bands = 0;
@@ -343,6 +436,8 @@ void Backend::removeLane(int lane) {
         };
         shift(m_session.ladder.lane);
         shift(m_session.quant.referenceLane);
+        if (m_session.quant.referenceLane < 0)
+            m_session.quant.referenceBand = -1;
         m_selectedLane = -1;
         m_selectedBand = -1;
     });
@@ -359,6 +454,14 @@ void Backend::setLaneGeometry(int index, double center, double width, double top
         lane.top = std::clamp(std::round(std::min(top, bottom)), 0.0, double(m_frame.height() - 2));
         lane.bottom = std::clamp(std::round(std::max(top, bottom)), lane.top + 1, double(m_frame.height() - 1));
         // Bands that no longer sit in the lane go; the rest are clipped to it.
+        // The reference follows its peak, and is cleared if that peak went.
+        const double reference = m_session.quant.referenceLane == index && m_session.quant.referenceBand >= 0 &&
+                                         m_session.quant.referenceBand < lane.bands.size()
+                                     ? lane.bands[m_session.quant.referenceBand].position
+                                     : qQNaN();
+        const double selected = m_selectedLane == index && m_selectedBand >= 0 && m_selectedBand < lane.bands.size()
+                                    ? lane.bands[m_selectedBand].position
+                                    : qQNaN();
         QList<Band> kept;
         for (Band band : lane.bands) {
             if (band.position < lane.top || band.position > lane.bottom)
@@ -368,7 +471,19 @@ void Backend::setLaneGeometry(int index, double center, double width, double top
             kept << band;
         }
         lane.bands = kept;
+        auto indexOf = [&](double position) {
+            if (!std::isfinite(position))
+                return -1;
+            for (int i = 0; i < kept.size(); ++i)
+                if (std::abs(kept[i].position - position) < 1e-6)
+                    return i;
+            return -1;
+        };
+        if (std::isfinite(reference))
+            m_session.quant.referenceBand = indexOf(reference);
         m_selectedLane = index;
+        if (std::isfinite(selected))
+            m_selectedBand = indexOf(selected);
         sortLanes();
     });
 }
@@ -409,9 +524,8 @@ void Backend::toggleBandAt(int laneIndex, double y) {
     for (int b = 0; b < lane.bands.size(); ++b)
         if (y >= lane.bands[b].lower - .5 && y <= lane.bands[b].upper + .5) {
             edit({}, Change::Data, [&] {
-                m_session.lanes[laneIndex].bands.removeAt(b);
+                dropBand(laneIndex, b);
                 m_selectedLane = laneIndex;
-                m_selectedBand = -1;
             });
             setStatus(tr("Removed a band from lane %1.").arg(lane.label));
             return;
@@ -428,12 +542,10 @@ void Backend::toggleBandAt(int laneIndex, double y) {
         }
         band.position = std::clamp(band.position, band.lower, band.upper);
         bands << band;
-        std::sort(bands.begin(), bands.end(), [](const Band &a, const Band &b) { return a.position < b.position; });
         m_selectedLane = laneIndex;
-        m_selectedBand = int(std::find_if(bands.begin(), bands.end(), [&](const Band &b) {
-                                 return b.position == band.position;
-                             }) - bands.begin());
+        m_selectedBand = int(bands.size()) - 1;
         m_selectedAnnotation = -1;
+        sortBands(laneIndex);
     });
     setStatus(tr("Added a band to lane %1.").arg(lane.label));
 }
@@ -478,6 +590,7 @@ void Backend::nudge(double dx, double dy) {
             band.lower += shift;
             band.upper += shift;
             band.manual = true;
+            sortBands(m_selectedLane);
         });
     } else if (m_selectedLane >= 0) {
         const Lane &lane = m_session.lanes[m_selectedLane];
@@ -495,8 +608,7 @@ void Backend::removeSelected() {
         });
     } else if (m_selectedLane >= 0 && m_selectedBand >= 0) {
         edit({}, Change::Data, [&] {
-            m_session.lanes[m_selectedLane].bands.removeAt(m_selectedBand);
-            m_selectedBand = -1;
+            dropBand(m_selectedLane, m_selectedBand);
         });
     } else if (m_selectedLane >= 0) {
         removeLane(m_selectedLane);
@@ -567,10 +679,8 @@ void Backend::rotate(int direction) {
         const int w = m_frame.width(), h = m_frame.height();
         auto &v = m_session.view;
         v.quarterTurns = (((v.quarterTurns + direction) % 4) + 4) % 4;
-        if (!v.crop.isEmpty()) {
-            const QPointF a = turn(v.crop.topLeft(), direction, w, h), b = turn(v.crop.bottomRight(), direction, w, h);
-            v.crop = QRectF(a, b).normalized();
-        }
+        if (!v.crop.isEmpty())
+            v.crop = turnRect(v.crop, direction, w, h);
         for (auto &annotation : m_session.annotations) {
             annotation.from = turn(annotation.from, direction, w, h);
             annotation.to = turn(annotation.to, direction, w, h);
@@ -587,7 +697,25 @@ void Backend::rotate(int direction) {
 }
 
 void Backend::setAngle(double degrees) {
-    edit("angle", Change::Frame, [&] { m_session.view.angle = std::clamp(degrees, -45.0, 45.0); });
+    const double next = std::clamp(degrees, -45.0, 45.0);
+    if (!hasImage() || next == m_session.view.angle)
+        return;
+    // Lanes are vertical strips in the analysis frame. Straightening rotates
+    // that frame, so the strips would measure different pixels. Clear them,
+    // as a quarter turn does, instead of silently changing the numbers.
+    const bool hadLanes = !m_session.lanes.isEmpty();
+    edit("angle", Change::Frame, [&] {
+        m_session.view.angle = next;
+        if (hadLanes) {
+            m_session.lanes.clear();
+            m_session.ladder.lane = -1;
+            m_session.quant.referenceLane = -1;
+            m_session.quant.referenceBand = -1;
+            m_selectedLane = m_selectedBand = -1;
+        }
+    });
+    if (hadLanes)
+        setStatus(tr("Straightening cleared the lanes. Press Ctrl+Z to bring them back."));
 }
 
 void Backend::setCrop(double x, double y, double width, double height) {
@@ -684,7 +812,7 @@ void Backend::setLadderSizes(const QString &text) {
         // Edited sizes are no longer the preset's.
         const LadderPreset preset = ::ladderPreset(m_session.ladder.preset);
         if (preset.sizes != sizes)
-            m_session.ladder.preset = tr("Custom");
+            m_session.ladder.preset = QStringLiteral("custom");
     });
 }
 
@@ -706,10 +834,14 @@ QString Backend::ladderFit() const {
 void Backend::undo() {
     if (m_undo.isEmpty())
         return;
-    const bool turned = m_undo.last().view.quarterTurns != m_session.view.quarterTurns ||
-                        m_undo.last().view.angle != m_session.view.angle;
-    m_redo << m_session;
-    m_session = m_undo.takeLast();
+    const bool turned = m_undo.last().session.view.quarterTurns != m_session.view.quarterTurns ||
+                        m_undo.last().session.view.angle != m_session.view.angle;
+    m_redo << History{m_session, m_selectedLane, m_selectedBand, m_selectedAnnotation};
+    const History snapshot = m_undo.takeLast();
+    m_session = snapshot.session;
+    m_selectedLane = snapshot.lane;
+    m_selectedBand = snapshot.band;
+    m_selectedAnnotation = snapshot.annotation;
     m_undoKey.clear();
     emit historyChanged();
     refresh(turned ? Change::Frame : Change::Data);
@@ -718,13 +850,22 @@ void Backend::undo() {
 void Backend::redo() {
     if (m_redo.isEmpty())
         return;
-    const bool turned = m_redo.last().view.quarterTurns != m_session.view.quarterTurns ||
-                        m_redo.last().view.angle != m_session.view.angle;
-    m_undo << m_session;
-    m_session = m_redo.takeLast();
+    const bool turned = m_redo.last().session.view.quarterTurns != m_session.view.quarterTurns ||
+                        m_redo.last().session.view.angle != m_session.view.angle;
+    m_undo << History{m_session, m_selectedLane, m_selectedBand, m_selectedAnnotation};
+    const History snapshot = m_redo.takeLast();
+    m_session = snapshot.session;
+    m_selectedLane = snapshot.lane;
+    m_selectedBand = snapshot.band;
+    m_selectedAnnotation = snapshot.annotation;
     m_undoKey.clear();
     emit historyChanged();
     refresh(turned ? Change::Frame : Change::Data);
+}
+
+void Backend::retranslate() {
+    if (hasImage())
+        refresh(Change::Data);
 }
 
 // ---- What QML shows -------------------------------------------------------------
@@ -737,7 +878,14 @@ QVariantList Backend::lanes() const {
         QVariantList bands;
         for (int b = 0; b < lane.bands.size(); ++b) {
             const auto &band = lane.bands[b];
-            const auto r = b < measured.size() ? measured[b] : Analysis::BandResult{};
+            // Pair by position, not by index, so a band that has not been
+            // re-sorted yet cannot borrow its neighbor's size.
+            Analysis::BandResult r;
+            for (const auto &candidate : measured)
+                if (std::abs(candidate.position - band.position) < 0.05) {
+                    r = candidate;
+                    break;
+                }
             bands << QVariantMap{{"position", band.position}, {"lower", band.lower}, {"upper", band.upper},
                                  {"manual", band.manual},
                                  {"size", (r.extrapolated ? "~" : "") + Analysis::formatSize(r.size, m_session.ladder.unit)},

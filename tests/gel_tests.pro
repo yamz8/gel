@@ -1,4 +1,4 @@
-QT += core gui qml quick quickcontrols2 testlib dbus svg
+QT += core gui qml quick quickcontrols2 testlib dbus svg network
 CONFIG += c++20 testcase
 TARGET = gel_tests
 TEMPLATE = app

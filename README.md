@@ -14,9 +14,10 @@ at the resolution a journal asks for, and the numbers as CSV.
 
 ![The exported figure](docs/figure.png)
 
-The image itself is only ever read. Inverting, brightening, turning, and
+The image itself is only ever read. Inverting, brightening, contrast, and
 cropping change how it looks, never what it measures, and are listed in every
-exported figure's metadata.
+exported figure's metadata. Straightening and quarter turns clear the lanes,
+because they move which pixels a lane covers; undo brings the lanes back.
 
 ## Install
 
@@ -103,7 +104,8 @@ be edited directly; `gel skill` describes its fields.
   bands on a dark gel (stained DNA, fluorescence) count up from black; dark
   bands on a light background (film, colorimetric blots) count down from
   white. Which one an image is gets detected from its histogram, and can be
-  set by hand.
+  set by hand. When the two directions are close, Gel says so instead of
+  guessing silently.
 - **Profile.** Each lane is averaged across its width, row by row, through the
   turn and straightening you set, with bilinear sampling of the raw values.
 - **Background.** The default is a *rolling ball*: a straight baseline is fitted
@@ -111,7 +113,8 @@ be edited directly; `gel skill` describes its fields.
   the bands, then a ball of the chosen radius (in pixels; make it larger than
   the widest band) is rolled underneath. *Lane edges* instead averages thin
   strips just outside both sides of the lane, which follows a background that
-  changes down the gel or across it.
+  changes down the gel or across it. If the lane fills the frame and there is
+  no strip to sample, Gel says so and subtracts nothing.
 - **Volume.** A band runs from its peak out to where the background-subtracted
   profile fades to 3% of the peak or turns up toward a neighbor. Its volume is
   the sum of the background-subtracted pixel values in that region, in raw

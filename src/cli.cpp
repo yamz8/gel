@@ -8,6 +8,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocale>
 #include <QSaveFile>
 #include <cmath>
 #include <cstdio>
@@ -54,16 +55,8 @@ void detect(Loaded &loaded) {
     if (loaded.session.lanes.isEmpty())
         loaded.session.lanes = Analysis::detectLanes(frame, dark, loaded.session.view.crop);
     for (auto &lane : loaded.session.lanes) {
-        QList<Band> bands;
-        for (const auto &band : lane.bands)
-            if (band.manual)
-                bands << band;
-        if (bands.size() == lane.bands.size() && !bands.isEmpty())
-            continue;
-        for (const auto &band : Analysis::detectBands(Analysis::laneProfile(frame, lane, dark, loaded.session.quant)))
-            bands << band;
-        std::sort(bands.begin(), bands.end(), [](const Band &a, const Band &b) { return a.position < b.position; });
-        lane.bands = bands;
+        const auto profile = Analysis::laneProfile(frame, lane, dark, loaded.session.quant);
+        lane.bands = Analysis::mergeBands(lane.bands, Analysis::detectBands(profile));
     }
     loaded.detected = true;
 }
@@ -176,6 +169,7 @@ int quant(const QStringList &arguments) {
         for (const auto &b : results.bands)
             bands.append(QJsonObject{{"lane", b.lane + 1}, {"label", b.laneLabel}, {"band", b.band + 1},
                                      {"position", b.position}, {"size", number(b.size)},
+                                     {"ladderSize", b.ladder ? number(b.ladderSize) : QJsonValue()},
                                      {"unit", std::isfinite(b.size) ? QJsonValue(unit) : QJsonValue()},
                                      {"extrapolated", b.extrapolated}, {"volume", b.volume},
                                      {"normalized", number(b.normalized)}, {"saturatedPixels", b.saturatedPixels},
@@ -195,12 +189,16 @@ int quant(const QStringList &arguments) {
                           {"warnings", QJsonArray::fromStringList(warnings)}});
     } else {
         print(stdout, "lane\tlabel\tband\tsize\tvolume\tnormalized");
-        for (const auto &b : results.bands)
+        for (const auto &b : results.bands) {
+            const double shown = b.ladder && std::isfinite(b.ladderSize) ? b.ladderSize : b.size;
             print(stdout, QString("%1\t%2\t%3\t%4\t%5\t%6")
                               .arg(b.lane + 1).arg(b.laneLabel).arg(b.band + 1)
-                              .arg(std::isfinite(b.size) ? Analysis::formatSize(b.size, unit) + (b.extrapolated ? "*" : "") : "-")
+                              .arg(std::isfinite(shown) ? Analysis::formatSize(shown, unit, QLocale::c()) +
+                                                             (b.extrapolated && !b.ladder ? "*" : "")
+                                                       : "-")
                               .arg(b.volume, 0, 'f', 0)
                               .arg(std::isfinite(b.normalized) ? QString::number(b.normalized, 'f', 3) : "-"));
+        }
         for (const auto &w : warnings)
             print(stderr, "warning: " + w);
     }
@@ -298,6 +296,14 @@ int check(const QStringList &arguments) {
                 problems << Problem{true, "Ladder sizes must be positive."};
         if (s.quant.ballRadius < 1)
             problems << Problem{true, "The rolling-ball radius must be at least 1 pixel."};
+        if (s.quant.normalization != Normalization::None) {
+            if (s.quant.referenceLane < 0 || s.quant.referenceLane >= s.lanes.size())
+                problems << Problem{true, "The reference lane doesn't exist."};
+            else if (s.quant.normalization == Normalization::Band &&
+                     (s.quant.referenceBand < 0 ||
+                      s.quant.referenceBand >= s.lanes[s.quant.referenceLane].bands.size()))
+                problems << Problem{true, "The reference band doesn't exist."};
+        }
         const bool fatal = std::any_of(problems.begin(), problems.end(), [](const Problem &p) { return p.error; });
         if (!fatal) {
             const auto results = Analysis::quantify(frame, s);

@@ -86,6 +86,10 @@ struct Session {
 
     QJsonObject toJson(const QString &sessionDirectory = {}) const;
     static Session fromJson(const QJsonObject &object, const QString &sessionDirectory, QString *error);
+    // Bands run from the top of the gel, and the reference band follows the
+    // same peak if that reorders them. "Custom" in any shipped language becomes
+    // the untranslated token custom, so a session file doesn't depend on locale.
+    void canonicalize();
     bool save(const QString &path, QString *error) const;
     static Session load(const QString &path, QString *error);
     static QString sessionPathFor(const QString &imagePath);

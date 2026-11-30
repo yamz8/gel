@@ -4,6 +4,8 @@
 #include <QImageReader>
 #include <QImageWriter>
 #include <QJsonDocument>
+#include <QLocalServer>
+#include <QLocalSocket>
 #include <QTemporaryDir>
 #include <QtTest>
 #include <cmath>
@@ -475,29 +477,124 @@ private slots:
     void themeFallsBack() {
         QTemporaryDir dir;
         Theme theme(dir.path());
-        QCOMPARE(theme.accent(), QString("#FFD60A"));
-        QCOMPARE(theme.accentForeground(), QString("black"));
+        QCOMPARE(theme.accent(), QColor("#FFD60A"));
+        QCOMPARE(theme.accentForeground(), QColor("black"));
+        QCOMPARE(theme.background(), QColor("#0e0e10"));
+        QVERIFY(!theme.light());
+        QCOMPARE(theme.textSize(), 12);
+        QCOMPARE(theme.radius(), 0);
     }
 
-    void themeReadsAccent() {
+    void themeReadsThePalette() {
         QTemporaryDir dir;
         QDir(dir.path()).mkpath("theme");
-        write(dir.path() + "/theme/colors.toml", "accent = \"#112233\"\n");
+        write(dir.path() + "/theme/colors.toml", "mode = \"light\"\n"
+                                                 "accent = \"#112233\"\n"
+                                                 "bg = #fafafa # paper\n"
+                                                 "foreground = '#202020'\n"
+                                                 "color1 = \"#aa0000\"\n");
+        write(dir.path() + "/shell.toml", "[font]\nbase-size = 16\n");
         Theme theme(dir.path());
-        QCOMPARE(theme.accent(), QString("#112233"));
-        QCOMPARE(theme.accentForeground(), QString("white"));
+        QCOMPARE(theme.accent(), QColor("#112233"));
+        QCOMPARE(theme.accentForeground(), QColor("white"));
+        QCOMPARE(theme.background(), QColor("#fafafa"));
+        QCOMPARE(theme.foreground(), QColor("#202020"));
+        QCOMPARE(theme.colors().value("red").value<QColor>(), QColor("#aa0000"));
+        QVERIFY(theme.light());
+        QCOMPARE(theme.textSize(), 16);
     }
 
-    void themeFollowsHyprlandRounding() {
-        QTemporaryDir dir;
-        const QString response = dir.filePath("response.json"), command = dir.filePath("hyprctl");
-        write(command, "#!/bin/sh\ncat '" + response.toUtf8() + "'\n");
+    void themeAsksHyprlandAgainOnlyWhenItReloads() {
+        QTemporaryDir dir, hypr;
+        const QString response = hypr.filePath("response.json"), command = hypr.filePath("hyprctl");
+        write(command, QString("#!/bin/sh\necho \"$0\" \"$@\" >> '" + hypr.filePath("calls") + "'\ncat '" + response + "'\n").toUtf8());
         QVERIFY(QFile::setPermissions(command, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
-        write(response, "{\"int\":0}");
-        Theme theme(dir.path(), nullptr, command);
-        QCOMPARE(theme.radius(), 0);
-        write(response, "{\"int\":6}");
-        QTRY_COMPARE(theme.radius(), 6);
+        write(response, "{\"int\":4}");
+        QLocalServer events;
+        QVERIFY(events.listen(hypr.filePath("events.sock")));
+        Theme theme(dir.path(), nullptr, command, events.fullServerName());
+        QTRY_VERIFY(events.hasPendingConnections());
+        QLocalSocket *socket = events.nextPendingConnection();
+        auto calls = [&] {
+            QFile file(hypr.filePath("calls"));
+            if (!file.open(QIODevice::ReadOnly))
+                return 0;
+            return int(QString::fromUtf8(file.readAll()).count('\n'));
+        };
+        QTRY_COMPARE(calls(), 2);
+        QTRY_COMPARE(theme.radius(), 4);
+        write(response, "{\"int\":10}");
+        QTest::qWait(300);
+        QCOMPARE(calls(), 2);
+        socket->write("activewindow>>kitty,~\nconfigrel");
+        socket->flush();
+        QTest::qWait(100);
+        QCOMPARE(calls(), 2);
+        socket->write("oaded>>\n");
+        socket->flush();
+        QTRY_COMPARE(theme.radius(), 10);
+        QCOMPARE(calls(), 3);
+    }
+
+    void evenWidthStillCountsSaturatedPixels() {
+        std::vector<float> values(size_t(20) * 30, 0);
+        for (int y = 0; y < 30; ++y)
+            values[size_t(y) * 20 + 10] = 65535;
+        const GelImage image = GelImage::fromValues(20, 30, 16, values);
+        const Frame frame(&image, 0, 0);
+        Session session;
+        session.quant.background = BackgroundMethod::None;
+        session.lanes << Lane{"1", 10, 2, 0, 29, {Band{15, 5, 25, true}}};
+        const auto results = Analysis::quantify(frame, session);
+        QVERIFY2(results.bands[0].saturatedPixels > 0,
+                 qPrintable(QString::number(results.bands[0].saturatedPixels)));
+    }
+
+    void wideBrightBandIsNotDark() {
+        std::vector<float> values(size_t(100) * 40, 1000);
+        for (int y = 10; y < 20; ++y)
+            for (int x = 10; x < 90; ++x)
+                values[size_t(y) * 100 + x] = 5000;
+        const GelImage bright = GelImage::fromValues(100, 40, 16, values);
+        bool uncertain = false;
+        QVERIFY(!Analysis::darkBands(bright, &uncertain));
+
+        std::vector<float> darkValues(size_t(100) * 40, 5000);
+        for (int y = 10; y < 20; ++y)
+            for (int x = 10; x < 90; ++x)
+                darkValues[size_t(y) * 100 + x] = 1000;
+        const GelImage dark = GelImage::fromValues(100, 40, 16, darkValues);
+        QVERIFY(Analysis::darkBands(dark));
+    }
+
+    void laneEdgesWarnsWhenTheLaneFillsTheFrame() {
+        std::vector<float> values(size_t(100) * 40, 1000);
+        const GelImage image = GelImage::fromValues(100, 40, 16, values);
+        const Frame frame(&image, 0, 0);
+        Session session;
+        session.quant.polarity = Polarity::Bright;
+        session.quant.background = BackgroundMethod::LaneEdges;
+        session.lanes << Lane{"blot", 50, 80, 0, 39, {Band{15, 10, 19, true}}};
+        const auto results = Analysis::quantify(frame, session);
+        QVERIFY(results.profiles[0].backgroundMissing);
+        QVERIFY(results.warnings.join(' ').contains("blot"));
+        QCOMPARE(results.profiles[0].background[15], 0.0);
+    }
+
+    void mergeBandsDoesNotMeasureAManualPeakTwice() {
+        const Band manual{50, 40, 60, true};
+        const Band detected{50, 42, 58, false};
+        const Band other{120, 110, 130, false};
+        const auto merged = Analysis::mergeBands({manual, other}, {detected, other});
+        QCOMPARE(merged.size(), 2);
+        QVERIFY(merged[0].manual);
+        QCOMPARE(merged[0].position, 50.0);
+        QCOMPARE(merged[1].position, 120.0);
+    }
+
+    void formatSizeUsesTheLocaleItIsGiven() {
+        QCOMPARE(Analysis::formatSize(1500, "bp", QLocale::c()), QString("1.5 kb"));
+        QCOMPARE(Analysis::formatSize(1500, "bp", QLocale("da_DK")), QString("1,5 kb"));
     }
 
     void translatorFallsBackToEnglish() {

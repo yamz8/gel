@@ -12,7 +12,7 @@ Rectangle {
         anchors.centerIn: parent
         width: Math.min(parent.width - 48, grid.implicitWidth + 64)
         height: Math.min(parent.height - 48, column.implicitHeight + 48)
-        color: "#1b1b1f"
+        color: win.panel
         radius: theme.radius
         border.color: win.line
 
@@ -21,7 +21,7 @@ Rectangle {
             anchors.fill: parent
             anchors.margins: 24
             spacing: 14
-            Label { text: qsTr("Keyboard shortcuts"); font.pixelSize: 18 }
+            Label { text: qsTr("Keyboard shortcuts"); font.pixelSize: win.px(18); color: win.ink }
             GridLayout {
                 id: grid
                 columns: 4
@@ -57,11 +57,11 @@ Rectangle {
                         Label {
                             text: modelData[0]
                             font.family: "monospace"
-                            font.pixelSize: 12
+                            font.pixelSize: win.px(12)
                             color: theme.accent
                             Layout.preferredWidth: 150
                         }
-                        Label { text: modelData[1]; font.pixelSize: 13; Layout.preferredWidth: 270; wrapMode: Text.Wrap }
+                        Label { text: modelData[1]; font.pixelSize: win.px(13); color: win.ink; Layout.preferredWidth: 270; wrapMode: Text.Wrap }
                     }
                 }
             }

@@ -19,7 +19,7 @@ Popup {
     property int dpi: 300
     property real widthMm: 85
 
-    background: Rectangle { color: "#1b1b1f"; radius: theme.radius; border.color: win.line }
+    background: Rectangle { color: win.panel; radius: theme.radius; border.color: win.line }
 
     function go() {
         backend.exportDialog(format, dpi, widthMm)
@@ -31,7 +31,7 @@ Popup {
     ColumnLayout {
         anchors.fill: parent
         spacing: 10
-        Label { text: qsTr("Export"); font.pixelSize: 18 }
+        Label { text: qsTr("Export"); font.pixelSize: win.px(18); color: win.ink }
         GridLayout {
             columns: 2
             columnSpacing: 12
@@ -58,7 +58,8 @@ Popup {
                 editable: true
                 onValueModified: dialog.dpi = value
                 textFromValue: (v, locale) => qsTr("%1 dpi").arg(Number(v).toLocaleString(locale, 'f', 0))
-                valueFromText: (text, locale) => parseInt(text)
+                valueFromText: (text, locale) => win.numberFromText(text, locale)
+                Material.roundedScale: theme.radius
             }
             Label { text: qsTr("Width") }
             SpinBox {
@@ -67,13 +68,14 @@ Popup {
                 editable: true
                 onValueModified: dialog.widthMm = value
                 textFromValue: (v, locale) => qsTr("%1 mm").arg(Number(v).toLocaleString(locale, 'f', 0))
-                valueFromText: (text, locale) => parseInt(text)
+                valueFromText: (text, locale) => win.numberFromText(text, locale)
+                Material.roundedScale: theme.radius
             }
         }
         Label {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            font.pixelSize: 11
+            font.pixelSize: win.px(11)
             color: win.dim
             text: dialog.format === "csv"
                 ? qsTr("One row per band: lane, label, size, raw and normalized volume.")
@@ -82,8 +84,21 @@ Popup {
         RowLayout {
             Layout.fillWidth: true
             Item { Layout.fillWidth: true }
-            Button { text: qsTr("Cancel"); flat: true; onClicked: dialog.close() }
-            Button { text: qsTr("Export…"); highlighted: true; onClicked: dialog.go() }
+            Button { text: qsTr("Cancel"); flat: true; Material.roundedScale: theme.radius; onClicked: dialog.close() }
+            Button {
+                id: exportButton
+                text: qsTr("Export…")
+                highlighted: true
+                Material.roundedScale: theme.radius
+                onClicked: dialog.go()
+                contentItem: Label {
+                    text: exportButton.text
+                    font: exportButton.font
+                    color: theme.accentForeground
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
+            }
         }
     }
 }

@@ -83,7 +83,11 @@ public:
     QVariantList ladderMarks() const;
     QVariantList annotations() const;
     int ladderLane() const { return m_session.ladder.lane; }
-    QString ladderPreset() const { return m_session.ladder.preset; }
+    QString ladderPreset() const {
+        // The file stores an untranslated token. Shown translated, and it
+        // follows a language switch because the binding re-reads this.
+        return m_session.ladder.preset == QStringLiteral("custom") ? tr("Custom") : m_session.ladder.preset;
+    }
     QStringList ladderPresets() const;
     QString ladderSizes() const;
     QString ladderUnit() const { return m_session.ladder.unit; }
@@ -157,6 +161,9 @@ public:
 
     Q_INVOKABLE void undo();
     Q_INVOKABLE void redo();
+    // Warnings are translated when they are built, so a language switch
+    // measures again and rebuilds them.
+    Q_INVOKABLE void retranslate();
 
     Q_INVOKABLE QVariantMap laneProfile(int lane) const;
     // Frame pixels per printed point at this figure width, for drawing
@@ -185,6 +192,10 @@ private:
     void renderDisplay();
     void setStatus(const QString &message, bool error = false);
     void sortLanes();
+    // Keeps bands top to bottom and moves the selection and the reference
+    // band with the peak they pointed at.
+    void sortBands(int lane);
+    void dropBand(int lane, int band);
     void clampSelection();
     void reset(const Session &session, const QString &sessionPath);
     QByteArray savedJson() const;
@@ -199,7 +210,11 @@ private:
     QString m_sessionPath;
     QByteArray m_saved;
     Analysis::Results m_results;
-    QList<Session> m_undo, m_redo;
+    struct History {
+        Session session;
+        int lane = -1, band = -1, annotation = -1;
+    };
+    QList<History> m_undo, m_redo;
     QString m_undoKey;
     QDateTime m_undoTime;
     int m_selectedLane = -1, m_selectedBand = -1, m_selectedAnnotation = -1;

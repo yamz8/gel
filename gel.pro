@@ -1,4 +1,4 @@
-QT += core gui qml quick quickcontrols2 dbus svg
+QT += core gui qml quick quickcontrols2 dbus svg network
 
 CONFIG += c++20 release
 TARGET = gel
